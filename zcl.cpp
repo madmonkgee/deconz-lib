@@ -1056,14 +1056,77 @@ bool ZclAttribute::readFromStream(QDataStream &stream)
 
         buf[0] = d->m_subType;
         memcpy(buf + 1, &m, 2);
-        // assume array is only read as single attribute
-        int len = stream.readRawData(buf + 3, sizeof(buf) - 3);
+        const int elemSize = dt.length();
+        const int maxPayload = int(sizeof(buf) - 3);
+        int payloadLen = 0;
 
-        if (len != -1)
+        if (elemSize > 0)
         {
-            d->m_value.setValue(QByteArray(buf, len + 3));
-            return true;
+            const int want = m * elemSize;
+            if (want <= 0 || want > maxPayload)
+            {
+                return false;
+            }
+            if (stream.readRawData(buf + 3, want) != want)
+            {
+                return false;
+            }
+            payloadLen = want;
         }
+        else
+        {
+            // Variable-length elements carry their own length prefix.
+            int lenSize = 0;
+            if (d->m_subType == ZclCharacterString || d->m_subType == ZclOctedString)
+            {
+                lenSize = 1;
+            }
+            else if (d->m_subType == ZclLongCharacterString || d->m_subType == ZclLongOctedString)
+            {
+                lenSize = 2;
+            }
+            else
+            {
+                return false;
+            }
+
+            for (quint16 i = 0; i < m; i++)
+            {
+                if (payloadLen + lenSize > maxPayload)
+                {
+                    return false;
+                }
+                if (stream.readRawData(buf + 3 + payloadLen, lenSize) != lenSize)
+                {
+                    return false;
+                }
+
+                quint16 elemLen = static_cast<quint8>(buf[3 + payloadLen]);
+                if (lenSize == 2)
+                {
+                    elemLen = static_cast<quint8>(buf[3 + payloadLen]) |
+                              (static_cast<quint16>(static_cast<quint8>(buf[4 + payloadLen])) << 8);
+                }
+                payloadLen += lenSize;
+
+                if (elemLen == 0xffff || (lenSize == 1 && elemLen == 0xff))
+                {
+                    continue;
+                }
+                if (payloadLen + elemLen > maxPayload)
+                {
+                    return false;
+                }
+                if (elemLen > 0 && stream.readRawData(buf + 3 + payloadLen, elemLen) != elemLen)
+                {
+                    return false;
+                }
+                payloadLen += elemLen;
+            }
+        }
+
+        d->m_value.setValue(QByteArray(buf, payloadLen + 3));
+        return true;
     }
         break;
 

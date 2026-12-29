@@ -15,6 +15,7 @@
 #include "deconz/aps.h"
 #include "aps_private.h"
 #include "deconz/mem_pool.h"
+#include "deconz/util.h"
 
 namespace deCONZ
 {
@@ -1073,6 +1074,14 @@ void ApsDataIndication::readFromStream(QDataStream &stream)
     stream >> d_ptr->profileId;
     stream >> d_ptr->clusterId;
     stream >> u16; // asdu length
+
+    if (deCONZ::appArgumentNumeric(QLatin1String("--hardening"), 0) == 1 &&
+        u16 > d_ptr->asduBuf.size())
+    {
+        DBG_Printf(DBG_APS, "APSDE-DATA.indication ASDU length %u exceeds buffer\n", unsigned(u16));
+        stream.setStatus(QDataStream::ReadCorruptData);
+        return;
+    }
 
     for (unsigned i = 0; i < u16 && i < d_ptr->asduBuf.size(); i++)
     {
